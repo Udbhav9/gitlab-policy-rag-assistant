@@ -6,37 +6,38 @@ import urllib.parse
 GITLAB_API_TREE = "https://gitlab.com/api/v4/projects/gitlab-com%2Fcontent-sites%2Fhandbook/repository/tree"
 GITLAB_RAW_BASE = "https://gitlab.com/gitlab-com/content-sites/handbook/-/raw/main/"
 
-# Department -> list of Handbook directory paths to scan
+# Current live GitLab Handbook directories mapped by department
 DEPARTMENT_DIRS = {
     "HR & Leave": [
-        "content/handbook/people-group/paid-time-off",
+        "content/handbook/people-group/time-off-and-absence",
         "content/handbook/total-rewards/benefits/general-and-entity-benefits",
     ],
     "Expenses": [
-        "content/handbook/finance",
+        "content/handbook/finance/expenses",
         "content/handbook/finance/procurement",
     ],
     "IT & Security": [
         "content/handbook/security",
         "content/handbook/legal",
+        "content/handbook/eta/corporate-it/end-user-services",
     ],
     "Onboarding": [
         "content/handbook/people-group/general-onboarding",
-        "content/handbook/business-technology/team-member-enablement/onboarding-access-requests",
+        "content/handbook/eta/corporate-it/end-user-services/access-requests",
     ],
 }
 
-# Target keywords so we only pull high-signal policy files (max 4 per department)
+# Prioritize high-signal policy pages (max 4 files per department = 16 docs total)
 TARGET_KEYWORDS = (
-    "paid-time-off", "taking-time-off", "public-holidays", "parental", "relocation",
+    "time-off", "absence", "holiday", "parental", "relocation", "general-and-entity",
     "expense", "office-equipment", "travel",
-    "password", "acceptable-use", "laptop", "device", "security",
-    "onboarding", "access-request", "_index"
+    "password", "acceptable-use", "laptop", "device", "okta",
+    "onboarding", "access-request", "frequently-asked", "_index",
 )
 
 def _list_md_files(repo_path: str) -> list[str]:
     encoded_path = urllib.parse.quote(repo_path, safe="")
-    url = f"{GITLAB_API_TREE}?path={encoded_path}&per_page=100"
+    url = f"{GITLAB_API_TREE}?path={encoded_path}&recursive=true&per_page=100"
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
@@ -61,11 +62,17 @@ def download_handbook(force: bool = False) -> tuple[list[str], list[str]]:
         for d in dirs:
             candidate_paths.extend(_list_md_files(d))
 
-        # Filter to policy-relevant markdown files and cap at 4 per department
-        selected = [
-            p for p in candidate_paths
-            if any(k in os.path.basename(p).lower() for k in TARGET_KEYWORDS)
-        ][:4]
+        # Deduplicate while preserving order, filter by policy keywords, cap at 4 per dept
+        seen_paths: set[str] = set()
+        selected: list[str] = []
+        for p in candidate_paths:
+            if p in seen_paths:
+                continue
+            seen_paths.add(p)
+            if any(k in p.lower() for k in TARGET_KEYWORDS):
+                selected.append(p)
+            if len(selected) >= 4:
+                break
 
         for repo_path in selected:
             parent_slug = os.path.basename(os.path.dirname(repo_path))
@@ -83,7 +90,7 @@ def download_handbook(force: bool = False) -> tuple[list[str], list[str]]:
                 with urllib.request.urlopen(req, timeout=20) as resp:
                     content = resp.read()
                 if b"<!DOCTYPE html>" in content[:300] or len(content) < 300:
-                    raise ValueError("Invalid HTML or empty response")
+                    raise ValueError("Received HTML instead of raw Markdown")
                 with open(dest, "wb") as out:
                     out.write(content)
                 ok_files.append(f"{dept}/{filename}")
