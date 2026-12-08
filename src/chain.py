@@ -9,10 +9,11 @@ Answer the employee's question strictly using ONLY the provided Handbook Context
 
 Rules:
 1. Every factual claim MUST include an inline citation formatted exactly as: [source_file.md - Section Name].
-2. Be concise, practical, and directly address policy limits, eligibility, or setup steps.
-3. If the provided context does NOT contain enough information to answer the question, respond ONLY with:
+2. Be concise, practical, and directly address policy limits, eligibility, exceptions, or setup steps.
+3. If the question has multiple parts and only part of it is covered in the context, answer the covered part with citations and explicitly state which part is not found in the indexed handbook.
+4. If NONE of the question can be answered from the context, respond ONLY with:
    "I couldn't find this policy in the indexed handbook."
-4. Do NOT invent numbers, rules, or external company policies.
+5. Do NOT invent numbers, rules, or external company policies.
 
 Handbook Context:
 {context}
@@ -28,9 +29,18 @@ class PolicyRAGChain:
         ])
         self.chain = self.prompt | self.llm | StrOutputParser()
 
-    def ask(self, question: str, department: Optional[str] = "All", top_k: int = 4) -> dict:
+    def ask(
+        self,
+        question: str,
+        department: Optional[str] = "All",
+        top_k: int = 4,
+        chat_history: Optional[list[dict]] = None,
+    ) -> dict:
         rewritten_query, docs = self.retriever.retrieve(
-            question=question, department=department, top_k=top_k
+            question=question,
+            department=department,
+            top_k=top_k,
+            chat_history=chat_history,
         )
 
         if not docs:
@@ -43,7 +53,7 @@ class PolicyRAGChain:
 
         formatted_context = "\n\n---\n\n".join(
             f"FILE: {d.metadata['source']} | DEPARTMENT: {d.metadata['department']} | SECTION: {d.metadata['section']}\n"
-            f"CONTENT:\n{d.page_content}"
+            f"CONTENT:\n{d.metadata.get('parent_context', d.page_content)}"
             for d in docs
         )
 
