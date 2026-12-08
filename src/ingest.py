@@ -3,7 +3,7 @@ import re
 import pickle
 from pathlib import Path
 from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
-from langchain_google_genai import GoogleGenerativeAIEmbeddings
+from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from fetch_data import download_handbook
@@ -59,7 +59,7 @@ def build_vector_store(force_rebuild: bool = False) -> int:
     if not all_chunks:
         raise RuntimeError("No markdown files could be loaded into data/handbook/.")
 
-    embeddings = GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001")
+    embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
     Chroma.from_documents(
         documents=all_chunks,
         embedding=embeddings,
