@@ -41,20 +41,25 @@ def build_vector_store(force_rebuild: bool = False) -> int:
         raw_text = md_file.read_text(encoding="utf-8", errors="ignore")
         clean_text = strip_frontmatter(raw_text)
 
-        md_docs = md_splitter.split_text(clean_text)
-        sub_chunks = text_splitter.split_documents(md_docs)
+        # Parent sections (full H1/H2/H3 block)
+        parent_sections = md_splitter.split_text(clean_text)
 
-        for chunk in sub_chunks:
+        for parent_doc in parent_sections:
             section_parts = [
-                chunk.metadata.get(h) for h in ("H1", "H2", "H3") if chunk.metadata.get(h)
+                parent_doc.metadata.get(h) for h in ("H1", "H2", "H3") if parent_doc.metadata.get(h)
             ]
             section_title = " > ".join(section_parts) if section_parts else "General"
-            chunk.metadata = {
-                "source": source_file,
-                "department": department,
-                "section": section_title,
-            }
-            all_chunks.append(chunk)
+            parent_text = parent_doc.page_content[:2400]
+
+            sub_chunks = text_splitter.split_documents([parent_doc])
+            for chunk in sub_chunks:
+                chunk.metadata = {
+                    "source": source_file,
+                    "department": department,
+                    "section": section_title,
+                    "parent_context": parent_text,
+                }
+                all_chunks.append(chunk)
 
     if not all_chunks:
         raise RuntimeError("No markdown files could be loaded into data/handbook/.")
