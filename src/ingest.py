@@ -1,5 +1,6 @@
 import os
 import re
+import time
 import shutil
 import pickle
 from pathlib import Path
@@ -10,23 +11,22 @@ from langchain_core.documents import Document
 from fetch_data import download_handbook
 
 DATA_DIR = Path("data/handbook")
-CHROMA_DIR = "chroma_db"
-BM25_CORPUS_PATH = Path("chroma_db/bm25_docs.pkl")
+CHROMA_BASE_DIR = Path("chroma_db")
+INDEX_BUNDLE_PATH = Path("chroma_db/index_bundle.pkl")
 
 def clean_markdown(text: str) -> str:
-    # Remove YAML/TOML frontmatter
     text = re.sub(r"^---\s*\n.*?\n---\s*\n", "", text, flags=re.DOTALL)
-    # Remove Hugo shortcodes like {{< alert ... >}}
     text = re.sub(r"\{\{[<%].*?[>%]\}\}", " ", text, flags=re.DOTALL)
     return text.strip()
 
 def build_vector_store(force_rebuild: bool = False) -> int:
-    if not force_rebuild and BM25_CORPUS_PATH.exists() and os.path.exists(CHROMA_DIR):
-        with open(BM25_CORPUS_PATH, "rb") as f:
-            return len(pickle.load(f))
+    if not force_rebuild and INDEX_BUNDLE_PATH.exists():
+        with open(INDEX_BUNDLE_PATH, "rb") as f:
+            bundle = pickle.load(f)
+        if os.path.exists(bundle["chroma_dir"]):
+            return len(bundle["docs"])
 
     if force_rebuild:
-        shutil.rmtree(CHROMA_DIR, ignore_errors=True)
         shutil.rmtree(DATA_DIR, ignore_errors=True)
 
     if force_rebuild or not DATA_DIR.exists() or not list(DATA_DIR.rglob("*.md")):
@@ -82,20 +82,19 @@ def build_vector_store(force_rebuild: bool = False) -> int:
     if not all_chunks:
         raise RuntimeError("No markdown files could be loaded into data/handbook/.")
 
+    # Write to a fresh timestamped directory so Chroma's Rust SQLite handle never collides
+    active_chroma_dir = str(CHROMA_BASE_DIR / f"store_{int(time.time())}")
+    os.makedirs(active_chroma_dir, exist_ok=True)
+
     embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
     Chroma.from_documents(
         documents=all_chunks,
         embedding=embeddings,
-        persist_directory=CHROMA_DIR,
+        persist_directory=active_chroma_dir,
         collection_name="gitlab_handbook",
     )
 
-    os.makedirs(CHROMA_DIR, exist_ok=True)
-    with open(BM25_CORPUS_PATH, "wb") as f:
-        pickle.dump(all_chunks, f)
+    with open(INDEX_BUNDLE_PATH, "wb") as f:
+        pickle.dump({"chroma_dir": active_chroma_dir, "docs": all_chunks}, f)
 
     return len(all_chunks)
-
-if __name__ == "__main__":
-    count = build_vector_store(force_rebuild=True)
-    print(f"Indexed {count} chunks into {CHROMA_DIR}/.")
