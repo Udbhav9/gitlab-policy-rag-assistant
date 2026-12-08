@@ -1,0 +1,32 @@
+[
+  {
+    "question": "How does Paid Time Off work and is there a fixed limit on vacation days?",
+    "expected_source": "paid_time_off.md",
+    "ground_truth": "GitLab has a no-ask, must-take Paid Time Off policy with no set limit on days, though team members are encouraged to take at least 25 days per year and coordinate coverage with their manager."
+  },
+  {
+    "question": "Can I get reimbursed for buying a desk or monitor for my home office?",
+    "expected_source": "home_office_equipment.md",
+    "ground_truth": "Team members can expense necessary home office equipment and workspace supplies subject to company procurement and expense approval guidelines."
+  },
+  {
+    "question": "How long is parental leave and who is eligible?",
+    "expected_source": "parental_leave.md",
+    "ground_truth": "Eligible team members receive up to 16 weeks of 100% paid parental leave during the first year following birth or adoption."
+  },
+  {
+    "question": "What password manager am I required to use for work accounts?",
+    "expected_source": "password_1password.md",
+    "ground_truth": "Team members must use 1Password to generate, store, and share unique passwords and enable two-factor authentication."
+  },
+  {
+    "question": "How do I request access to a new software tool during my first week?",
+    "expected_source": "access_requests.md",
+    "ground_truth": "Access to tools and systems is requested by opening an Access Request (AR) issue following the onboarding access request workflow."
+  },
+  {
+    "question": "What is Apple's corporate sabbatical and stock refresh policy?",
+    "expected_source": "OUT_OF_SCOPE",
+    "ground_truth": "I couldn't find this policy in the indexed handbook."
+  }
+]
