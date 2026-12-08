@@ -9,6 +9,7 @@ langchain-chroma
 chromadb
 pysqlite3-binary
 rank-bm25
+flashrank
 pydantic
 ragas
 datasets
