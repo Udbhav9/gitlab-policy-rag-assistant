@@ -22,7 +22,7 @@ if not os.environ.get("GOOGLE_API_KEY"):
 def initialize_rag():
     with st.spinner("Indexing GitLab Handbook policies (first boot only)..."):
         build_vector_store(force_rebuild=False)
-    return PolicyRAGChain(llm_model="gemini-2.5-flash")
+    return PolicyRAGChain(llm_model="gemini-3.5-flash-lite")
 
 st.title("📘 Internal HR, Leave & IT Helpdesk Assistant")
 st.caption("Hybrid RAG (ChromaDB + BM25 + Query Rewriting) over the GitLab Handbook")
