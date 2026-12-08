@@ -1,5 +1,6 @@
 import pickle
 from typing import Optional
+from flashrank import Ranker, RerankRequest
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_chroma import Chroma
@@ -23,68 +24,113 @@ class HybridPolicyRetriever:
         with open(BM25_CORPUS_PATH, "rb") as f:
             self.all_docs: list[Document] = pickle.load(f)
 
+        # Lightweight CPU Cross-Encoder Reranker (~34MB)
+        self.reranker = Ranker(model_name="ms-marco-MiniLM-L-12-v2", cache_dir="/tmp/flashrank")
+
         self.rewrite_prompt = ChatPromptTemplate.from_messages([
             (
                 "system",
                 "You are a search query optimizer for an internal HR, Finance, and IT company handbook. "
-                "Rewrite the employee's question into a concise, keyword-rich search query (max 15 words) "
-                "using formal policy terminology. Output ONLY the rewritten query—no explanations."
+                "Using the Recent Chat History (if any) to resolve pronouns or follow-up references, "
+                "rewrite the employee's latest question into 1 to 3 standalone, keyword-rich search queries "
+                "(each max 12 words) using formal policy terminology. "
+                "Output ONLY one query per line—no numbering, bullets, or explanations."
             ),
-            ("human", "{question}"),
+            ("human", "Recent Chat History:\n{history}\n\nLatest Employee Question: {question}"),
         ])
         self.rewriter_chain = self.rewrite_prompt | self.llm | StrOutputParser()
 
-    def rewrite_query(self, question: str) -> str:
-        rewritten = self.rewriter_chain.invoke({"question": question}).strip()
-        return rewritten.strip('"').strip("'")
+    def expand_queries(self, question: str, chat_history: Optional[list[dict]] = None) -> list[str]:
+        history_text = "None"
+        if chat_history:
+            recent = chat_history[-4:]  # Last 2 user-assistant exchanges
+            history_text = "\n".join(f"{m['role'].upper()}: {m['content'][:250]}" for m in recent)
+
+        raw = self.rewriter_chain.invoke({"history": history_text, "question": question}).strip()
+        queries = [
+            q.strip().strip('"').strip("'").lstrip("-•0123456789. ")
+            for q in raw.splitlines()
+            if q.strip()
+        ]
+        return queries[:3] if queries else [question]
 
     def _reciprocal_rank_fusion(
-        self, vector_docs: list[Document], bm25_docs: list[Document], k: int = 60, top_n: int = 4
+        self, ranked_lists: list[list[Document]], k: int = 60, candidate_limit: int = 12
     ) -> list[Document]:
         scores: dict[str, float] = {}
         doc_map: dict[str, Document] = {}
 
-        for rank, doc in enumerate(vector_docs):
-            key = f"{doc.metadata.get('source')}::{doc.page_content[:120]}"
-            doc_map[key] = doc
-            scores[key] = scores.get(key, 0.0) + 1.0 / (k + rank + 1)
-
-        for rank, doc in enumerate(bm25_docs):
-            key = f"{doc.metadata.get('source')}::{doc.page_content[:120]}"
-            doc_map[key] = doc
-            scores[key] = scores.get(key, 0.0) + 1.0 / (k + rank + 1)
+        for doc_list in ranked_lists:
+            for rank, doc in enumerate(doc_list):
+                key = f"{doc.metadata.get('source')}::{doc.page_content[:120]}"
+                doc_map[key] = doc
+                scores[key] = scores.get(key, 0.0) + 1.0 / (k + rank + 1)
 
         ranked_keys = sorted(scores.keys(), key=lambda x: scores[x], reverse=True)
-        fused_docs = []
-        for key in ranked_keys[:top_n]:
+        candidates = []
+        for key in ranked_keys[:candidate_limit]:
             doc = doc_map[key]
             doc.metadata["rrf_score"] = round(scores[key], 4)
-            fused_docs.append(doc)
-        return fused_docs
+            candidates.append(doc)
+        return candidates
+
+    def _rerank(self, query: str, candidates: list[Document], top_n: int) -> list[Document]:
+        if not candidates:
+            return []
+
+        passages = [
+            {"id": idx, "text": doc.page_content}
+            for idx, doc in enumerate(candidates)
+        ]
+        rerank_req = RerankRequest(query=query, passages=passages)
+        results = self.reranker.rerank(rerank_req)
+
+        reranked_docs: list[Document] = []
+        seen_sections: set[str] = set()
+
+        for res in results:
+            doc = candidates[res["id"]]
+            doc.metadata["rerank_score"] = round(float(res["score"]), 4)
+            # Deduplicate identical parent sections so top_k gives diverse sections
+            sec_key = f"{doc.metadata.get('source')}::{doc.metadata.get('section')}"
+            if sec_key not in seen_sections:
+                seen_sections.add(sec_key)
+                reranked_docs.append(doc)
+            if len(reranked_docs) >= top_n:
+                break
+
+        return reranked_docs
 
     def retrieve(
-        self, question: str, department: Optional[str] = None, top_k: int = 4, use_rewrite: bool = True
+        self,
+        question: str,
+        department: Optional[str] = None,
+        top_k: int = 4,
+        use_rewrite: bool = True,
+        chat_history: Optional[list[dict]] = None,
     ) -> tuple[str, list[Document]]:
-        search_query = self.rewrite_query(question) if use_rewrite else question
+        queries = self.expand_queries(question, chat_history) if use_rewrite else [question]
 
-        search_kwargs = {"k": top_k * 2}
+        search_kwargs = {"k": 8}
         if department and department != "All":
             search_kwargs["filter"] = {"department": department}
-
-        vector_docs = self.vectorstore.similarity_search(search_query, **search_kwargs)
 
         filtered_corpus = (
             [d for d in self.all_docs if d.metadata.get("department") == department]
             if department and department != "All"
             else self.all_docs
         )
+        bm25 = BM25Retriever.from_documents(filtered_corpus) if filtered_corpus else None
+        if bm25:
+            bm25.k = 8
 
-        if filtered_corpus:
-            bm25 = BM25Retriever.from_documents(filtered_corpus)
-            bm25.k = top_k * 2
-            bm25_docs = bm25.invoke(search_query)
-        else:
-            bm25_docs = []
+        ranked_lists: list[list[Document]] = []
+        for q in queries:
+            ranked_lists.append(self.vectorstore.similarity_search(q, **search_kwargs))
+            if bm25:
+                ranked_lists.append(bm25.invoke(q))
 
-        final_docs = self._reciprocal_rank_fusion(vector_docs, bm25_docs, top_n=top_k)
-        return search_query, final_docs
+        candidates = self._reciprocal_rank_fusion(ranked_lists, candidate_limit=12)
+        rerank_query = queries[0] if len(queries) == 1 else f"{question} ({'; '.join(queries)})"
+        final_docs = self._rerank(rerank_query, candidates, top_n=top_k)
+        return " | ".join(queries), final_docs
