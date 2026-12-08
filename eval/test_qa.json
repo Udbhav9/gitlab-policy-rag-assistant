@@ -16,7 +16,7 @@
   },
   {
     "question": "What password manager am I required to use for work accounts?",
-    "expected_source": "password_1password.md",
+    "expected_source": "password_standard.md",
     "ground_truth": "Team members must use 1Password to generate, store, and share unique passwords and enable two-factor authentication."
   },
   {
