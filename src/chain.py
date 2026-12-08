@@ -19,7 +19,7 @@ Handbook Context:
 """
 
 class PolicyRAGChain:
-    def __init__(self, llm_model: str = "gemini-2.5-flash"):
+    def __init__(self, llm_model: str = "gemini-3.5-flash-lite"):
         self.retriever = HybridPolicyRetriever(llm_model=llm_model)
         self.llm = ChatGoogleGenerativeAI(model=llm_model, temperature=0.0)
         self.prompt = ChatPromptTemplate.from_messages([
