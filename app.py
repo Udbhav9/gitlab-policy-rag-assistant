@@ -19,7 +19,7 @@ if not os.environ.get("GOOGLE_API_KEY"):
 
 @st.cache_resource
 def initialize_rag(force_rebuild: bool = False):
-    with st.spinner("Indexing GitLab Handbook policies & loading Cross-Encoder reranker..."):
+    with st.spinner("Fetching GitLab Handbook policies & building Hybrid Index..."):
         build_vector_store(force_rebuild=force_rebuild)
     return PolicyRAGChain(llm_model="gemini-3.5-flash-lite")
 
@@ -40,10 +40,10 @@ with st.sidebar:
     st.divider()
     st.subheader("💡 Try a Sample Question")
     samples = [
+        "What is the Paid Time Off (PTO) and leave policy?",
+        "How many weeks of paid parental leave do I get?",
         "Can I expense a monitor for my home office?",
-        "If I take more than 25 consecutive days of PTO, do I need special approval?",
         "What are the rules for using 1Password and 2FA?",
-        "How do I submit an AR to get access to a new tool?",
         "What is Apple's parental leave policy?",
     ]
     for s in samples:
@@ -53,8 +53,17 @@ with st.sidebar:
     st.divider()
     st.subheader("📊 Knowledge Base Stats")
     total_words = sum(len(d.page_content.split()) for d in rag.retriever.all_docs)
-    unique_files = len({d.metadata["source"] for d in rag.retriever.all_docs})
+    dept_files: dict[str, set[str]] = {}
+    for d in rag.retriever.all_docs:
+        dept_files.setdefault(d.metadata["department"], set()).add(d.metadata["source"])
+    unique_files = sum(len(v) for v in dept_files.values())
     st.caption(f"Indexed **{unique_files} policy docs** • **{len(rag.retriever.all_docs)} chunks** • **~{total_words:,} words**")
+
+    with st.expander("📂 View Indexed Policy Files"):
+        for dept_name, files in sorted(dept_files.items()):
+            st.markdown(f"**{dept_name}**")
+            for fname in sorted(files):
+                st.caption(f"• `{fname}`")
 
     col1, col2 = st.columns(2)
     with col1:
@@ -84,7 +93,7 @@ for msg in st.session_state.messages:
                     )
                     st.code(src.metadata.get("parent_context", src.page_content), language="markdown")
 
-prompt_input = st.chat_input("Ask about PTO, expense limits, 1Password, or follow up on a previous answer...")
+prompt_input = st.chat_input("Ask about PTO, parental leave, expense limits, 1Password, or onboarding...")
 if "prefill_question" in st.session_state:
     prompt_input = st.session_state.pop("prefill_question")
 
