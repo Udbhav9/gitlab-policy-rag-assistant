@@ -4,6 +4,8 @@ import urllib.request
 HANDBOOK_FILES = {
     "HR & Leave": {
         "paid_time_off.md": "https://gitlab.com/gitlab-com/content-sites/handbook/-/raw/main/content/handbook/people-group/paid-time-off.md",
+        "taking_time_off.md": "https://gitlab.com/gitlab-com/content-sites/handbook/-/raw/main/content/handbook/people-group/paid-time-off/taking-time-off.md",
+        "public_holidays.md": "https://gitlab.com/gitlab-com/content-sites/handbook/-/raw/main/content/handbook/people-group/paid-time-off/public-holidays.md",
         "parental_leave.md": "https://gitlab.com/gitlab-com/content-sites/handbook/-/raw/main/content/handbook/total-rewards/benefits/general-and-entity-benefits/parental-leave.md",
         "relocation.md": "https://gitlab.com/gitlab-com/content-sites/handbook/-/raw/main/content/handbook/total-rewards/benefits/general-and-entity-benefits/relocation.md",
     },
