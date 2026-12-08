@@ -1,6 +1,7 @@
 import pickle
 from typing import Optional
-from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_chroma import Chroma
 from langchain_community.retrievers import BM25Retriever
 from langchain_core.prompts import ChatPromptTemplate
@@ -11,9 +12,9 @@ CHROMA_DIR = "chroma_db"
 BM25_CORPUS_PATH = "chroma_db/bm25_docs.pkl"
 
 class HybridPolicyRetriever:
-    def __init__(self, llm_model: str = "gemini-2.5-flash", embed_model: str = "models/gemini-embedding-001"):
+    def __init__(self, llm_model: str = "gemini-3.5-flash-lite", embed_model: str = "all-MiniLM-L6-v2"):
         self.llm = ChatGoogleGenerativeAI(model=llm_model, temperature=0.0)
-        self.embeddings = GoogleGenerativeAIEmbeddings(model=embed_model)
+        self.embeddings = HuggingFaceEmbeddings(model_name=embed_model)
         self.vectorstore = Chroma(
             persist_directory=CHROMA_DIR,
             embedding_function=self.embeddings,
